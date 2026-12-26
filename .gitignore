@@ -1,0 +1,36 @@
+# dependencies / build output
+node_modules/
+.pnpm-store/
+.next/
+out/
+*.tsbuildinfo
+
+# runtime data (review rounds, shots, needs, comments, exports)
+data/
+*.log
+.dev.*
+.start.*
+.prod*
+round-*.md
+
+# temp / debug files
+.tmp*/
+.temp*/
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+.preview*
+*.debug.*
+debug/
+
+# local env / editor / OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

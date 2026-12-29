@@ -37,6 +37,13 @@ node cli/nj-rw.mjs shim install    # 开发版：始终指向当前仓库最新�
 
 通过 npm / GitHub 安装运行（包落在 `node_modules` 下）时，评审数据与导出放在 `~/.nj-rw/data`、`~/.nj-rw/out`，不会写进包目录；仓库内开发时仍在 `<repo>/data` 与 `<repo>/out`。环境变量 `NJ_RW_HOME` 可显式覆盖存储根，`nj-rw where` 查看当前生效路径。
 
+发布到 npm registry（需先登录 npmjs；本机默认 registry 为 npmmirror，需显式指定）：
+
+```bash
+npm login --registry=https://registry.npmjs.org/
+npm publish --access public --registry=https://registry.npmjs.org/
+```
+
 `prompt producer` 会生成可直接发给生产 Agent 的完整提示词：包含目标项目、nj-rw 根目录、数据/导出路径、必须第一步运行的 `guide` 命令、三类材料写法、校验命令与禁止事项。`prompt consumer` 读取 `out/<ns>/selection-latest.json` 并指导修复 Agent 逐项处理。
 
 ## 页面怎么用

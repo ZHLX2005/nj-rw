@@ -11,7 +11,33 @@ nj-rw 是一个基于 Next.js 的通用本地评审工作台（nextjs-review）�
 ```bash
 pnpm install
 pnpm dev            # next dev -p 4400  →  http://127.0.0.1:4400/
+node cli/nj-rw.mjs web   # 等价启动并自动打开浏览器
 ```
+
+## 规范与 CLI（给其他 Agent 用）
+
+完整规则、数据契约与检查口径见 [`GUIDE.md`](./GUIDE.md)。CLI 不依赖第三方包（Node >= 20），内置了规则、提示词与本机路径，交给其他 Agent 时只需要给它一条 `prompt` 输出，不需要来回复制规则。
+
+```bash
+node cli/nj-rw.mjs guide        # 打印完整评审规范
+node cli/nj-rw.mjs where        # 查看数据 / 导出 / 各 namespace 的绝对路径与计数
+node cli/nj-rw.mjs prompt producer --ns <ns> --project <目标项目目录>
+node cli/nj-rw.mjs prompt consumer --ns <ns> --project <目标项目目录>
+node cli/nj-rw.mjs check        # 校验全部 namespace：结构、PNG 尺寸、行号、评论父级、待办、导出
+node cli/nj-rw.mjs shim install # 在本机 ~/.local/bin 安装开发版快捷命令，之后任意目录可直接 nj-rw ...
+```
+
+安装方式（任选其一）：
+
+```bash
+npm i -g github:ZHLX2005/nj-rw     # 未发布 npm 时可直接从 GitHub 安装；发布后可用 npm i -g nj-rw
+npx github:ZHLX2005/nj-rw web      # 免安装启动
+node cli/nj-rw.mjs shim install    # 开发版：始终指向当前仓库最新源码
+```
+
+通过 npm / GitHub 安装运行（包落在 `node_modules` 下）时，评审数据与导出放在 `~/.nj-rw/data`、`~/.nj-rw/out`，不会写进包目录；仓库内开发时仍在 `<repo>/data` 与 `<repo>/out`。环境变量 `NJ_RW_HOME` 可显式覆盖存储根，`nj-rw where` 查看当前生效路径。
+
+`prompt producer` 会生成可直接发给生产 Agent 的完整提示词：包含目标项目、nj-rw 根目录、数据/导出路径、必须第一步运行的 `guide` 命令、三类材料写法、校验命令与禁止事项。`prompt consumer` 读取 `out/<ns>/selection-latest.json` 并指导修复 Agent 逐项处理。
 
 ## 页面怎么用
 
@@ -32,9 +58,9 @@ pnpm dev            # next dev -p 4400  →  http://127.0.0.1:4400/
     - 点行号选一行，`Shift` + 点行号扩展选区；`×` 取消。写评论时可带行范围（`L35–39`）。
     - 悬停右侧 AI / 我的评论 → 代码里橙色高亮对应行；点固定序号会把第一处高亮行滚进视野。
   - **功能对比条目（view 场景：左右功能清单对比）**：用于功能调研；一个「功能模块（features[].group）」就是一个独立条目。
-    - `split: "group"`（默认对多分组 compare 生效）时，`语音与交互 / 桌面控制 / 安全边界 / 开放与复用 / 会话与运维` 各拆成一个条目，共 5 条；左栏独立显示、评论与待办也按模块隔离。
+    - `split: "group"`（默认对多分组 compare 生效）时，每个 `features[].group`（功能模块）各拆成一个独立条目，模块数量由数据决定；左栏独立显示、评论与待办也按模块隔离。
     - 每个模块条目内，每个功能项是一行「左侧本工程 × 右侧参考仓库」对照，带状态徽标（已实现 / 部分实现 / 未实现 / 未见说明 / 不适用）、实现说明、证据位置与「可借鉴」结论。
-    - 顶部模块切换条（与左栏条目等价）可在 5 个功能模块之间跳转；顶部工具栏可切换右侧参考仓库（全部参考 / 单个仓库）并勾选「只看状态有差异」；摘要卡展示当前模块两侧状态计数与单仓覆盖条。
+    - 顶部模块切换条（与左栏条目等价）可在各功能模块之间跳转；顶部工具栏可切换右侧参考仓库（全部参考 / 单个仓库）并勾选「只看状态有差异」；摘要卡展示当前模块两侧状态计数与单仓覆盖条。
     - **按功能点评论**：每个功能卡右上角有「评论」按钮（如 F11），点击或在右栏「评论对象」里选择 F11 后，评论与「需要处理」标记会落盘到 `featureId: "F11"`；右栏列表只显示该功能点的评论，切换「整个模块」则看模块下全部评论。评论 / 回复 / 导出逻辑与其他条目一致。
     - 右侧仓库名可点击，快速切到「VoiceChat × 该仓库」的纯左右两栏；切换模块时右侧仓库选择保持。
     - 当前案例：`data/feature-research/`（VoiceChat × AI 组 5 个参考仓库：MiniSkydive / Freefall / Opensky / DeskDive / skyphone）。

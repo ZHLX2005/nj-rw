@@ -1,11 +1,48 @@
 {
   "name": "nj-rw",
-  "private": true,
   "version": "0.1.0",
+  "description": "通用控制反转的 Next.js 本地评审台与 CLI：图片 / 代码 / 功能对比分模块条目、按功能点评论与需要处理导出",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "nj-rw": "./cli/nj-rw.mjs"
+  },
+  "files": [
+    "app",
+    "components",
+    "lib",
+    "scripts",
+    "cli",
+    "GUIDE.md",
+    "README.md",
+    "LICENSE",
+    "next.config.mjs",
+    "jsconfig.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZHLX2005/nj-rw.git"
+  },
+  "homepage": "https://github.com/ZHLX2005/nj-rw#readme",
+  "bugs": {
+    "url": "https://github.com/ZHLX2005/nj-rw/issues"
+  },
+  "keywords": [
+    "review",
+    "code-review",
+    "nextjs",
+    "cli",
+    "workbench"
+  ],
   "scripts": {
     "dev": "next dev -p 4400",
     "build": "next build",
-    "start": "next start -p 4400"
+    "start": "next start -p 4400",
+    "nj-rw": "node cli/nj-rw.mjs",
+    "check": "node cli/nj-rw.mjs check"
   },
   "dependencies": {
     "next": "15.1.6",

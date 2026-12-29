@@ -603,7 +603,7 @@ nj-rw prompt producer --ns proj-a-r1 --project <目标项目>
 - `nj-rw web` 默认开发模式（最新源码）；`nj-rw web --prod` 读取 `.next` 构建产物，构建前先 `pnpm build`（或直接 `pnpm start`）。
 - npm 发布准备：`package.json` 已声明 `"bin": { "nj-rw": "./cli/nj-rw.mjs" }` 与 `files` 白名单（不含 `data/`、`out/`、日志）；`next.config.mjs` 已加 `transpilePackages: ["nj-rw"]` 与显式 `@` alias，保证包位于 `node_modules/nj-rw` 时 SWC 与路径别名仍可用。
 - 安装版数据位置：仓库内开发运行仍是 `<NJ_RW>/data` 与 `<NJ_RW>/out`；通过 npm 安装（包路径含 `node_modules`）时自动改用 `~/.nj-rw/data` 与 `~/.nj-rw/out`，不写进会被覆盖的包目录；`NJ_RW_HOME` 可显式覆盖两者。`nj-rw where` 会打印真实生效路径，CLI 与 `nj-rw web` 启动的 Next 服务使用同一目录。
-- 发布到 npm 需要先登录 npm 账号（`npm login`），然后 `npm publish --access public`；未登录时也可以从 GitHub 直接安装：`npm i -g github:ZHLX2005/nj-rw` 或 `npx github:ZHLX2005/nj-rw web`。语言平台（npm）与本地开发 shim 是两条独立通道：开发时用 shim 始终指向本地最新代码，发布包给外部用户。
+- 发布到 npm 需要先登录 npm 账号（`npm login`），然后 `npm publish --access public`；未登录时可以从 GitHub Release 的 npm tarball 安装：`npm i -g https://github.com/ZHLX2005/nj-rw/releases/download/v0.1.0/nj-rw-0.1.0.tgz`。语言平台（npm）与本地开发 shim 是两条独立通道：开发时用 shim 始终指向本地最新代码，发布包给外部用户。
 
 ### 10.4 给其他 Agent 的最短话术
 

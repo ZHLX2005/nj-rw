@@ -30,8 +30,8 @@ node cli/nj-rw.mjs shim install # 在本机 ~/.local/bin 安装开发版快捷�
 安装方式（任选其一）：
 
 ```bash
-npm i -g github:ZHLX2005/nj-rw     # 未发布 npm 时可直接从 GitHub 安装；发布后可用 npm i -g nj-rw
-npx github:ZHLX2005/nj-rw web      # 免安装启动
+# 从 GitHub Release 的 npm tarball 安装（发布到 npm registry 之前可用；发布后改成 npm i -g nj-rw）
+npm i -g https://github.com/ZHLX2005/nj-rw/releases/download/v0.1.0/nj-rw-0.1.0.tgz
 node cli/nj-rw.mjs shim install    # 开发版：始终指向当前仓库最新源码
 ```
 

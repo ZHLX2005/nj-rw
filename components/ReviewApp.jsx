@@ -83,7 +83,7 @@ async function copyJson(payload, setToast) {
   }
 }
 
-export default function ReviewApp({ initial }) {
+export default function ReviewApp({ initial, initialEtag = null }) {
   const [data, setData] = useState(initial ?? {});
   const [ns, setNs] = useState(initial?.ns ?? "");
   const [shotId, setShotId] = useState(initial?.shots?.[0]?.id ?? "");
@@ -123,10 +123,12 @@ export default function ReviewApp({ initial }) {
       initial?.statuses ?? {},
     ])
   );
+  const etagRef = useRef(initialEtag);
 
-  const applyServerData = (j, preferredEntry) => {
+  const applyServerData = (j, preferredEntry, etag = null) => {
     const nextNs = j?.ns ?? "";
     setData(j);
+    etagRef.current = etag;
     setNs(nextNs);
     const list = j?.shots ?? [];
     let nextShot = preferredEntry && list.some((s) => s.id === preferredEntry) ? preferredEntry : null;
@@ -167,7 +169,7 @@ export default function ReviewApp({ initial }) {
           if (r.ok) {
             const j = await r.json();
             if (alive && j?.ns === savedNs) {
-              applyServerData(j);
+              applyServerData(j, null, r.headers.get("etag"));
               return;
             }
           }
@@ -184,30 +186,57 @@ export default function ReviewApp({ initial }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ---------- 自动发现：每 2.5s 重新扫 data/<ns>/，新文件/评论/标记自己出现 ---------- */
+  /* ---------- 自动发现：每 2.5s 做一次条件轮询；目录没变时服务端回 304，不重读文件也不传 JSON ---------- */
   useEffect(() => {
     if (!ns) return undefined;
     let stop = false;
-    setSyncAt(new Date());
+    let timer = null;
+    let busy = false;
     const tick = async () => {
+      if (stop || busy || (typeof document !== "undefined" && document.hidden)) return;
+      busy = true;
       try {
-        const r = await fetch(`/api/needs?ns=${encodeURIComponent(ns)}`, { cache: "no-store" });
+        const headers = {};
+        if (etagRef.current) headers["if-none-match"] = etagRef.current;
+        const r = await fetch(`/api/needs?ns=${encodeURIComponent(ns)}`, { cache: "no-store", headers });
+        if (stop) return;
+        if (r.status === 304) {
+          setSyncAt(new Date());
+          return;
+        }
         if (!r.ok) return;
         const j = await r.json();
         if (stop || j?.ns !== ns) return;
         setSyncAt(new Date());
+        etagRef.current = r.headers.get("etag") || null;
         const sig = JSON.stringify([j.shots ?? [], j.needs ?? [], j.comments ?? [], j.statuses ?? {}]);
         if (sig !== sigRef.current) {
           sigRef.current = sig;
           setData(j);
         }
-      } catch {}
+      } catch {
+        // 网络抖动时静默，下一轮继续
+      } finally {
+        busy = false;
+      }
     };
-    tick();
-    const t = setInterval(tick, 2500);
+    const schedule = () => {
+      if (stop) return;
+      timer = setTimeout(async () => {
+        await tick();
+        schedule();
+      }, 2500);
+    };
+    const onVisible = () => {
+      if (!document.hidden) tick();
+    };
+    setSyncAt(new Date());
+    tick().finally(schedule);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop = true;
-      clearInterval(t);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [ns]);
 
@@ -461,7 +490,7 @@ export default function ReviewApp({ initial }) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = await r.json();
       if (j?.ns !== next) throw new Error("namespace 不存在");
-      applyServerData(j);
+      applyServerData(j, null, r.headers.get("etag"));
       try {
         localStorage.setItem(NS_KEY, j.ns);
       } catch {}
@@ -1073,7 +1102,7 @@ export default function ReviewApp({ initial }) {
       {/* ================= 顶栏 ================= */}
       <header className="top">
         <div className="brand">
-          <span className="logo">nx</span>
+          <span className="logo">nj</span>
           <div>
             <strong>nj-rw 评审台</strong>
             <small>v0.52 · 多轮次 · 图片 / 代码 / 功能对比 · 功能模块条目 / 按功能点评论</small>
@@ -1131,13 +1160,16 @@ export default function ReviewApp({ initial }) {
         </nav>
         <div
           className="live"
-          title={`每 2.5s 重新扫描 data/${ns || "<ns>"}/：needs、shots、masked、code、comments、state`}
+          title={`每 2.5s 条件轮询（目录未变时 304）：${data?.storage?.dataDir ?? `<评审根目录>/data`}/${ns || "<ns>"}/`}
         >
           <span className="dot" /> 自动发现 · {syncAt ? hms(syncAt) : "--:--:--"}
         </div>
         <button className="export-btn" onClick={doExport} disabled={exporting}>
           {exporting ? "导出中…" : `导出需要处理（${todoTotal}）`}
         </button>
+        <a className="settings-btn" href="/settings" title={`设置评审根目录（当前：${data?.storage?.root ?? "默认"}）`}>
+          设置
+        </a>
       </header>
 
       <div className="body">
@@ -1198,8 +1230,11 @@ export default function ReviewApp({ initial }) {
               需要处理：<b className="amber">{todoTotal}</b> · 未标记 <b>{allTotal - todoTotal}</b> · 共{" "}
               <b>{allTotal}</b> 条
             </div>
-            <div className="muted small" style={{ marginTop: 2 }}>
+            <div className="muted small" style={{ marginTop: 2 }} title={data?.storage?.dataDir ?? ""}>
               自动发现 data/{ns || "…"}/ · 评论与标记已落盘
+            </div>
+            <div className="muted small storage-path" title={data?.storage?.root ?? ""}>
+              根目录：{data?.storage?.root || "默认"}
             </div>
           </div>
         </nav>

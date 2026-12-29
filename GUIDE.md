@@ -9,7 +9,7 @@
 ## 0. 一分钟版
 
 1. **nj-rw 是一个本地评审工作台，不是被评审项目的一部分。** 工具代码不内置任何被评审项目的名称、规则或数据；换一套 `data/<ns>/` 就能评审另一个项目。
-2. **一个 namespace = 一轮评审。** 全部数据在 `<nj-rw>/data/<ns>/`，导出在 `<nj-rw>/out/<ns>/`；默认哪个都不碰目标项目。
+2. **一个 namespace = 一轮评审。** 全部数据在 `<STORE>/data/<ns>/`，导出在 `<STORE>/out/<ns>/`；`<STORE>` 是生效的**评审根目录**（默认 `<nj-rw>`，可在评审台设置页 `/settings` 指定任意绝对路径，与启动命令所在目录无关）。
 3. **条目有三类**：图片（截图 + DOM 蒙版）、代码（只读节选）、功能对比（左右功能清单；**一个功能模块 group = 一个独立条目**，每个功能点用 `featureId` 单独评论）。
 4. **AI 评审**写入 `needs/<id>.json`：`id` 必须等于文件名，`shot` 必须指向有效条目 id；图片标注靠 `masked/report.json` 定位，代码标注靠行号。
 5. **评论与待办**写入 `comments.json` / `state.json`；人工在界面操作，或由 CLI 规范写入。
@@ -23,8 +23,8 @@
 | 层 | 是什么 | 存在哪里 |
 | --- | --- | --- |
 | 工具层 | Next.js 页面、API、DOM 蒙版控制器、CLI | `app/`、`components/`、`lib/`、`scripts/`、`cli/`（只读工具代码，评审其他项目时不要改） |
-| 评审数据层 | 轮次、条目、AI 评审、评论、待办 | `<nj-rw>/data/<ns>/`（每个 namespace 目录独立） |
-| 产出层 | 「需要处理」导出包 | `<nj-rw>/out/<ns>/selection-*.json`、`selection-latest.json` |
+| 评审数据层 | 轮次、条目、AI 评审、评论、待办 | `<STORE>/data/<ns>/`（每个 namespace 目录独立；`<STORE>` 默认为 `<nj-rw>`，可在 `/settings` 指定） |
+| 产出层 | 「需要处理」导出包 | `<STORE>/out/<ns>/selection-*.json`、`selection-latest.json` |
 | 目标项目 | 被评审的代码/页面 | nj-rw 之外；nj-rw 只读引用材料，不修改目标项目 |
 
 设计原则：
@@ -40,10 +40,10 @@
 
 ### 2.1 路径
 
-以 nj-rw 根目录为 `<ROOT>`（默认就是 CLI 所在的仓库根目录）：
+评审数据与导出都放在**评审根目录 `<STORE>`** 下，不再与启动 `nj-rw serve` / `nj-rw web` 时所在的终端 cwd 绑定：
 
 ```
-<ROOT>/
+<STORE>/                         评审根目录（设置页 /settings 指定）
   data/
     <ns>/                       一个 namespace = 一轮评审
       meta.json                 { "title": "...", "createdAt": "ISO 时间" }
@@ -62,10 +62,16 @@
       selection-latest.json      最新一次导出（供修复 Agent 读取）
 ```
 
-- `data/` 与 `out/` 在 `.gitignore` 中默认被忽略，不会随仓库提交；需要备份/迁移时直接复制目录。
-- 目标项目不在 `<ROOT>` 里面也没关系；源文件路径相对你**执行命令时的目录**解析，CLI 自动把材料拷进 `<ROOT>/data/<ns>/`。
-- 查看当前真实位置：`nj-rw where`（或 `nj-rw where --json`）。它会列出根目录、CLI 路径、规范文件、数据根、导出根、每个 namespace 的路径与计数。
-- `nj-rw --root <nj-rw目录>` 或环境变量 `NJ_RW_ROOT` 可以显式指定 `<ROOT>`；默认是 CLI 所在仓库根。
+`<STORE>` 的解析优先级（CLI、Web 页面、Web API、导出共用同一套规则，见 `lib/paths.js`）：
+
+1. 环境变量 `NJ_RW_HOME`（显式覆盖 / 测试隔离，优先级最高）。
+2. `~/.nj-rw/settings.json` 的 `reviewRoot`：在 Web 设置页 `/settings` 保存的目录（位于主界面右上角「设置」）。
+3. 默认目录：仓库内开发运行 = 仓库根 `<NJ_RW>`；通过 npm / GitHub Release 安装运行（包路径含 `node_modules`）= `~/.nj-rw`。
+
+- 设置页支持填写绝对路径、校验可写性、保存并立即生效（无需重启服务）、恢复默认和最近使用目录；保存时会自动创建 `<STORE>/data` 与 `<STORE>/out`。当前生效位置会显示在主界面左栏底部、顶栏「设置」的 tooltip 与设置页中。
+- **cwd 只影响源文件路径**：目标项目不在 `<STORE>` 里面也没关系；`add image/code/compare`、`prompt --project` 的源文件路径相对你**执行命令时的目录**解析，CLI 自动把材料拷进 `<STORE>/data/<ns>/`。
+- 查看当前真实位置与来源：`nj-rw where`（或 `nj-rw where --json`，含 `reviewRoot`、`storageSource`、`settingsFile`、`dataDir`、`outDir` 与每个 namespace 的路径和计数）。
+- 设置文件只存放在用户配置目录 `~/.nj-rw/settings.json`（可用 `NJ_RW_CONFIG_HOME` 覆盖），不会随评审数据目录一起移动；`nj-rw --root <nj-rw目录>` 或 `NJ_RW_ROOT` 只指定**工具代码仓库根目录**，不再决定数据目录。
 
 ### 2.2 namespace 规则
 
@@ -553,7 +559,7 @@ node <NJ_RW>/cli/nj-rw.mjs prompt consumer --ns proj-a-r1 --project <目标项�
 
 - Next.js 的 `create-next-app` 是**创建 Next.js 应用脚手架**的 CLI，`next dev/build/start` 是应用生命周期 CLI；它们不会为某个业务工具生成自己的业务 CLI。
 - 业务 CLI 可以用 Node.js 直接写（本项目采用：Node 内置 `node:util` 风格参数解析 + ESM，**零额外依赖**，源码在 `cli/nj-rw.mjs`、`cli/validate.mjs`、`cli/prompts.mjs`）；如果以后要更复杂的命令框架，可评估 Commander.js、citty、cac、yargs、oclif 等 npm 包，但不是必需。
-- 本 CLI 通过 `package.json` 的 `"bin": { "nj-rw": "./cli/nj-rw.mjs" }` 暴露；不安装也可以从任意目录用 `node <NJ_RW>/cli/nj-rw.mjs <命令>` 运行（默认自动定位 nj-rw 根目录，数据始终写在 `<NJ_RW>/data`，不是当前目录的 data）。
+- 本 CLI 通过 `package.json` 的 `"bin": { "nj-rw": "./cli/nj-rw.mjs" }` 暴露；不安装也可以从任意目录用 `node <NJ_RW>/cli/nj-rw.mjs <命令>` 运行。默认自动定位 nj-rw 工具根目录；评审数据写在生效的评审根目录 `<STORE>`（默认 `<NJ_RW>/data`，设置页可改为任意绝对路径，与执行命令时的 cwd 无关）。
 - 若想直接输入 `nj-rw`：在 `<NJ_RW>` 执行 `npm link`（或 `pnpm link --global`）一次即可；在 nj-rw 仓库内也可用 `pnpm nj-rw <命令>`。
 
 ### 10.2 命令表
@@ -561,7 +567,7 @@ node <NJ_RW>/cli/nj-rw.mjs prompt consumer --ns proj-a-r1 --project <目标项�
 | 命令 | 说明 |
 | --- | --- |
 | `nj-rw guide [--path]` | 打印本规范；`--path` 只打印 GUIDE.md 的路径 |
-| `nj-rw where [--json]` | 打印 root、CLI、GUIDE、dataDir、outDir、各 namespace 路径与计数 |
+| `nj-rw where [--json]` | 打印工具根、CLI、GUIDE、`reviewRoot`（及来源）、`settingsFile`、`dataDir`、`outDir`、各 namespace 路径与计数 |
 | `nj-rw prompt [role] [--ns <ns>] [--project <dir>] [--json]` | 输出内置提示词；role=`producer`（默认）/`consumer`/`all`/`list` |
 | `nj-rw init <ns> [--title <标题>] [--created-at <ISO>]` | 创建轮次骨架（幂等：不删除已有数据） |
 | `nj-rw add image <ns> <id> [--title] [--area] [--note] [--shot png] [--masked png] [--replace]` | 登记图片条目并拷入 png（至少一张） |
@@ -600,9 +606,10 @@ nj-rw prompt producer --ns proj-a-r1 --project <目标项目>
 - `shim install` 会检查 `~/.local/bin` 是否在用户 PATH 中，不在则追加到 Windows 用户 PATH（`HKCU\Environment\Path`）；新开终端生效。当前这台机器的用户 PATH 已包含 `C:\Users\zhlx\.local\bin`。
 - `nj-rw shim status` 可确认 shim 指向的仓库是否正确；`shim uninstall` 只删跳板文件，不动 PATH 与评审数据。
 - 不想装 shim 时，也可以总是用 `node <NJ_RW>/cli/nj-rw.mjs <命令>`，或直接在 `<NJ_RW>` 里 `pnpm nj-rw <命令>`。
-- `nj-rw web` 默认开发模式（最新源码）；`nj-rw web --prod` 读取 `.next` 构建产物，构建前先 `pnpm build`（或直接 `pnpm start`）。
+- `nj-rw web` 默认开发模式（最新源码）；`nj-rw web --prod` 读取 `.next` 构建产物，构建前先 `pnpm build`（或直接 `pnpm start`）。启动时默认只绑定 `127.0.0.1`。
+- 评审根目录（设置页 `/settings`，API `/api/settings`）：页面右上角「设置」可指定任意绝对路径作为 `<STORE>`，自动创建 `data/` 与 `out/`；点击「校验」只读检查路径/权限与发现的轮次，点击「保存并应用」写入 `~/.nj-rw/settings.json` 并立即生效（`lib/paths.js` 每次动态读取设置，不缓存旧目录）；「恢复默认」清除 `reviewRoot` 但保留最近目录，不移动/删除任何数据。生效优先级：`NJ_RW_HOME` > `settings.json` > 默认（仓库根 / 安装版 `~/.nj-rw`）。因此从 `D:\a_other\毕业论文格式工具包` 之类任意目录运行 `nj-rw serve`，识别的都是同一个 `<STORE>`，与启动 cwd 无关。
 - npm 发布准备：`package.json` 已声明 `"bin": { "nj-rw": "./cli/nj-rw.mjs" }` 与 `files` 白名单（不含 `data/`、`out/`、日志）；`next.config.mjs` 已加 `transpilePackages: ["nj-rw"]` 与显式 `@` alias，保证包位于 `node_modules/nj-rw` 时 SWC 与路径别名仍可用。
-- 安装版数据位置：仓库内开发运行仍是 `<NJ_RW>/data` 与 `<NJ_RW>/out`；通过 npm 安装（包路径含 `node_modules`）时自动改用 `~/.nj-rw/data` 与 `~/.nj-rw/out`，不写进会被覆盖的包目录；`NJ_RW_HOME` 可显式覆盖两者。`nj-rw where` 会打印真实生效路径，CLI 与 `nj-rw web` 启动的 Next 服务使用同一目录。
+- 安装版数据位置：默认仓库内开发运行是 `<NJ_RW>/data` 与 `<NJ_RW>/out`；通过 npm / Release 安装（包路径含 `node_modules`）时默认改用 `~/.nj-rw/data` 与 `~/.nj-rw/out`，不写进会被覆盖的包目录。查看 `nj-rw where` 的真实生效路径。CLI 与服务端都实时读取 `~/.nj-rw/settings.json` 的 `reviewRoot`（设置页写入）；`NJ_RW_HOME` 仅作显式覆盖，`nj-rw serve/web` 不再自动注入它。
 - 发布到 npm 需要先登录 npmjs 账号：`npm login --registry=https://registry.npmjs.org/`，然后 `npm publish --access public --registry=https://registry.npmjs.org/`（本机默认 registry 是 npmmirror，不能发布，必须显式指定 npmjs）。当前这台机器的 `.npmrc` 里已有 npm token 但已失效（whoami 返回 401），重新登录前无法发布；未登录时可以从 GitHub Release 的 npm tarball 安装：`npm i -g https://github.com/ZHLX2005/nj-rw/releases/download/v0.1.0/nj-rw-0.1.0.tgz`。语言平台（npm）与本地开发 shim 是两条独立通道：开发时用 shim 始终指向本地最新代码，发布包给外部用户。
 
 ### 10.4 给其他 Agent 的最短话术
@@ -632,18 +639,21 @@ nj-rw prompt producer --ns proj-a-r1 --project <目标项目>
 - **不要删除 `data/` 里不认识的目录**：其他轮次的数据可能属于用户；CLI 的 `init` 与 `add` 都不会清理数据（`--replace` 只覆盖指定 id/文件）。
 - **CLI 不负责自动截图与生成 DOM 蒙版**：截图与注入 `scripts/dom-mask-controller.js` 由浏览器/Agent 完成，CLI 负责登记、拷贝、校验、写入评审与导出。
 - **本仓库默认忽略 `data/`、`out/`、日志**：如果要把某轮评审数据纳入版本管理，需要单独打包/备份，不要依赖 git。
-- **无数据库、无服务端持久状态**：所有状态都在 JSON 文件里，可离线编辑；但编辑后必须跑 `nj-rw check`，页面轮询会自动刷新。
+- **无数据库，配置仅一份 `~/.nj-rw/settings.json`**：评审状态都在 `<STORE>/data/<ns>/` 的 JSON 文件里，可离线编辑；编辑后必须跑 `nj-rw check`。页面每 2.5s 做条件轮询（带 ETag，目录未变时服务端返回 304 且命中内存缓存，不重读代码/JSON），标签页隐藏时暂停轮询，切回时立刻刷新一次。
+- **路径优先级**：`NJ_RW_HOME` 环境变量会覆盖设置页保存的目录（设置页会提示）；如果觉得设置不生效，先运行 `nj-rw where` 看 `storageSource` 是 `env` 还是 `settings`。
 
 ---
 
 ## 12. 相关源码位置（核对规则用）
 
-- `lib/data.js`：自动发现、namespace、条目拆分、need 序号 n 计算、report 归一化。
+- `lib/data.js`：自动发现、namespace、条目拆分、need 序号 n 计算、report 归一化；目录快照缓存 + ETag、代码/对比文件并行读取。
 - `lib/model.js`：行号/行范围归一化。
 - `lib/store.js`：评论/回复/待办写入与并发排队。
-- `lib/paths.js`：namespace 合法性、路径安全（`ROOT = process.cwd()`）。
+- `lib/paths.js`：评审根目录解析（`NJ_RW_HOME` > `settings.json` > 默认）、配置读写缓存、namespace 合法性与路径安全。
+- `lib/settings.js`：设置页的目录预检、保存（自动建 `data/`、`out/`）、恢复默认与最近目录。
+- `components/SettingsApp.jsx`、`app/settings/page.jsx`、`app/api/settings/route.js`：设置页及其接口。
 - `components/CompareScene.jsx`：对比状态别名、仓库推导、right cell 取值、功能模块切换。
-- `components/ReviewApp.jsx`：评论/回复/待办交互、`doExport` 的 selection payload 结构、图片/代码高亮。
-- `app/api/*/route.js`：HTTP 接口。
+- `components/ReviewApp.jsx`：评论/回复/待办交互、`doExport` 的 selection payload 结构、图片/代码高亮、条件轮询（304 跳过重建）。
+- `app/api/*/route.js`：HTTP 接口（`api/needs` 返回 ETag/cache-control）。
 - `scripts/dom-mask-controller.js`：注入式 DOM 蒙版控制器（v1.1.0）。
 - `cli/nj-rw.mjs`、`cli/validate.mjs`、`cli/prompts.mjs`：本规范对应的 CLI 实现与提示词模板。

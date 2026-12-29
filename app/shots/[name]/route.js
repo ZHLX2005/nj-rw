@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DATA_DIR, isSafeNs } from "@/lib/paths";
+import { getDataDir, isSafeNs } from "@/lib/paths";
+import { readFileRuntime } from "@/lib/runtime-fs";
 
 // 原图：data/<ns>/shots/<name>.png（截图已裁到视口内容区 1600×1000）
 export async function GET(req, { params }) {
@@ -10,7 +10,7 @@ export async function GET(req, { params }) {
     return new Response("bad name or ns", { status: 400 });
   }
   try {
-    const buf = await readFile(join(DATA_DIR, ns, "shots", `${name}.png`));
+    const buf = await readFileRuntime(join(getDataDir(), ns, "shots", `${name}.png`));
     return new Response(buf, {
       headers: { "content-type": "image/png", "cache-control": "no-store" },
     });

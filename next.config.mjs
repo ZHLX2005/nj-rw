@@ -13,6 +13,8 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ["nj-rw"],
+  // 显式限定文件追踪根，避免 Next 在生产构建时向上/向用户目录做 glob（可能扫到无权访问的 socket）
+  outputFileTracingRoot: root,
   webpack(config) {
     config.resolve.alias = { ...config.resolve.alias, "@": root };
     return config;

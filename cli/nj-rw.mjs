@@ -7,6 +7,7 @@
  *
  * 依赖：仅 Node.js 内置模块（>= 20），不依赖 Next.js 运行，也不需要先 pnpm install。
  */
+import { readFileSync } from "node:fs";
 import { readFile, writeFile, mkdir, copyFile, stat, readdir, rm, chmod } from "node:fs/promises";
 import { spawn, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -153,17 +154,45 @@ function resolveRoot(opts, leadingRoot) {
   return resolve(isAbsolute(raw) ? raw : join(INVOKE_CWD, raw));
 }
 
+function configDir() {
+  const override = process.env.NJ_RW_CONFIG_HOME?.trim();
+  return override ? resolve(override) : join(homedir(), ".nj-rw");
+}
+
+function settingsFile() {
+  return join(configDir(), "settings.json");
+}
+
+function readCliSettings() {
+  try {
+    const parsed = JSON.parse(readFileSync(settingsFile(), "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function reviewStorageInfo(root) {
+  if (process.env.NJ_RW_HOME?.trim()) {
+    return { root: resolve(process.env.NJ_RW_HOME.trim()), source: "env" };
+  }
+  const settings = readCliSettings();
+  if (typeof settings.reviewRoot === "string" && settings.reviewRoot.trim() && isAbsolute(settings.reviewRoot.trim())) {
+    return { root: resolve(settings.reviewRoot.trim()), source: "settings" };
+  }
+  const normalized = root.replace(/\\/g, "/").toLowerCase();
+  if (normalized.split("/").includes("node_modules")) return { root: join(homedir(), ".nj-rw"), source: "default" };
+  return { root, source: "default" };
+}
+
 /**
- * 评审数据/导出的根目录：
- * - 仓库内开发运行：数据就在仓库根目录（保持 data/<ns>/、out/<ns>/）
- * - npm 全局安装（包位于 node_modules 下）：数据放 ~/.nj-rw，不写进会被覆盖的包目录
- * - NJ_RW_HOME 可显式覆盖（CLI 与 Next 服务端共用同一环境变量）
+ * 评审数据/导出的根目录（与 lib/paths.js 保持同一优先级）：
+ *   1. NJ_RW_HOME 环境变量
+ *   2. ~/.nj-rw/settings.json 的 reviewRoot（Web 设置页写入）
+ *   3. 默认：仓库内开发 = 仓库根；npm 安装（包位于 node_modules 下）= ~/.nj-rw
  */
 function storageHome(root) {
-  if (process.env.NJ_RW_HOME) return resolve(process.env.NJ_RW_HOME);
-  const normalized = root.replace(/\\/g, "/").toLowerCase();
-  if (normalized.split("/").includes("node_modules")) return join(homedir(), ".nj-rw");
-  return root;
+  return reviewStorageInfo(root).root;
 }
 
 /** 用户传入的源文件路径：相对执行命令时的 cwd，而不是切换后的项目根。 */
@@ -181,7 +210,7 @@ async function loadLib(root) {
   if (libCache?.root === root) return libCache;
   await assertPkgRoot(root);
   process.chdir(root);
-  process.env.NJ_RW_HOME = storageHome(root);
+  // 不把 storageHome 写进 NJ_RW_HOME：让 lib/paths.js 每次读取 settings.json，Web 设置页保存后即时生效
   const dataMod = await import(pathToFileURL(join(root, "lib", "data.js")).href);
   const storeMod = await import(pathToFileURL(join(root, "lib", "store.js")).href);
   libCache = {
@@ -334,8 +363,9 @@ async function cmdWhere(args, leadingRoot) {
   }
   const root = resolveRoot(opts, leadingRoot);
   const lib = await loadLib(root);
-  const dataDir = join(storageHome(root), "data");
-  const outDir = join(storageHome(root), "out");
+  const store = reviewStorageInfo(root);
+  const dataDir = join(store.root, "data");
+  const outDir = join(store.root, "out");
   const guideFile = join(root, "GUIDE.md");
   const all = await lib.loadReviewData("");
   const namespaces = [];
@@ -355,6 +385,9 @@ async function cmdWhere(args, leadingRoot) {
     root,
     cli: SCRIPT_FILE,
     guide: guideFile,
+    reviewRoot: store.root,
+    storageSource: store.source, // env | settings | default
+    settingsFile: settingsFile(),
     dataDir,
     outDir,
     defaultNs: all.ns || null,
@@ -367,9 +400,11 @@ async function cmdWhere(args, leadingRoot) {
   out(`nj-rw 根目录：${info.root}`);
   out(`CLI：${info.cli}`);
   out(`规范文件：${info.guide}`);
-  out(`评审数据存储根目录：${info.dataDir}`);
+  out(`评审根目录：${info.reviewRoot}（来源：${store.source === "env" ? "NJ_RW_HOME 环境变量" : store.source === "settings" ? `settings.json` : "默认"}）`);
+  out(`设置文件：${info.settingsFile}（可在 Web 设置页 /settings 修改；优先级 NJ_RW_HOME > settings.json > 默认）`);
+  out(`data 目录（自动发现）：${info.dataDir}`);
   out(`  结构：data/<namespace>/{meta.json, shots.json, shots/, masked/, code/, compare/, needs/, comments.json, state.json}`);
-  out(`导出产物目录：${info.outDir}`);
+  out(`out 目录（导出产物）：${info.outDir}`);
   out(`  每个 namespace：out/<namespace>/selection-<时间>.json 与 selection-latest.json`);
   if (!namespaces.length) {
     out("当前没有任何 namespace；运行 nj-rw init <ns> --title \"...\" 新建一轮。");
@@ -1330,17 +1365,21 @@ async function cmdServe(args, leadingRoot, { defaultOpen = false } = {}) {
   if (opts.prod && !(await existsFile(join(root, ".next", "BUILD_ID")))) {
     die("--prod 需要先构建：在 nj-rw 根目录执行 pnpm build（或去掉 --prod 用开发模式）");
   }
-  const nextArgs = [opts.prod ? "start" : "dev", "-p", String(port)];
+  const nextArgs = [opts.prod ? "start" : "dev", "-H", "127.0.0.1", "-p", String(port)];
   const url = `http://127.0.0.1:${port}/`;
   const shouldOpen = opts["no-open"] ? false : (opts.open ?? defaultOpen);
+  const store = reviewStorageInfo(root);
   out(`启动 nj-rw：next ${nextArgs.join(" ")}`);
-  out(`  根目录：${root}`);
+  out(`  代码根目录：${root}`);
+  out(`  评审根目录：${store.root}（来源：${store.source === "env" ? "NJ_RW_HOME" : store.source === "settings" ? "settings.json" : "默认"}）`);
+  out(`  data 目录：${join(store.root, "data")}`);
   out(`  ${opts.prod ? "生产模式（读取 .next 构建产物）" : "开发模式（直接运行当前仓库源码，始终最新）"}`);
-  out(`  地址：${url}`);
+  out(`  地址：${url}（可在页面右上角「设置」修改评审根目录）`);
   const child = spawn(process.execPath, [bin, ...nextArgs], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, NJ_RW_HOME: storageHome(root) },
+    // 不再注入 NJ_RW_HOME：服务端直接读取 settings.json，设置页保存后即时生效
+    env: { ...process.env },
   });
   let exited = false;
   if (shouldOpen) {
